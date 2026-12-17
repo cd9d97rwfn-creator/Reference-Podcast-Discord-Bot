@@ -85,6 +85,14 @@ def refresh_corpus(
         spotify_url=spotify_url,
         apple_podcasts_url=apple_podcasts_url,
     )
+    failures = {
+        name: getattr(pipeline_result, name)
+        for name in ("audio_download_failed", "transcription_failed",
+                     "transcript_note_export_failed", "announcements_failed")
+        if getattr(pipeline_result, name)
+    }
+    if failures:
+        raise RuntimeError(f"Corpus refresh incomplete; successful work preserved: {failures}")
     summary_episodes, book_mentions, concept_mentions = index_summary_mentions(
         database_path,
         limit=mention_limit,

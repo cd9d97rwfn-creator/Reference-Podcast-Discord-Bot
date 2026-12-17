@@ -2,6 +2,7 @@ from __future__ import annotations
 
 from pathlib import Path
 import json
+import http.client
 import mimetypes
 import secrets
 import ssl
@@ -132,6 +133,13 @@ def _open_json(request: urllib.request.Request, timeout_seconds: int) -> dict:
                 _raise_for_error(parsed_error)
                 raise OpenAIAPIError(f"OpenAI API request failed with HTTP {exc.code}.")
             time.sleep(_retry_delay_seconds(exc, attempt))
+        except (urllib.error.URLError, ConnectionError, TimeoutError,
+                http.client.RemoteDisconnected, http.client.IncompleteRead) as exc:
+            if attempt == 5:
+                raise OpenAIAPIError(
+                    f"OpenAI connection failed after {attempt} attempts: {type(exc).__name__}"
+                ) from exc
+            time.sleep(min(5 * (2 ** (attempt - 1)), 60))
     else:
         raise OpenAIAPIError("OpenAI API request failed after retries.")
 

@@ -34,7 +34,32 @@ jobs:
       - name: Install package
         run: python -m pip install --upgrade pip && python -m pip install -e .
 
+      - name: Restore transcription progress
+        uses: actions/cache/restore@v4
+        with:
+          path: |
+            data/transcripts
+            Inbox/Podcast Import
+          key: podcast-text-v1-${{ github.run_id }}-${{ github.run_attempt }}
+          restore-keys: podcast-text-v1-
+
+      - name: Check required configuration
+        env:
+          PODCAST_RSS_URL: ${{ secrets.PODCAST_RSS_URL }}
+          OPENAI_API_KEY: ${{ secrets.OPENAI_API_KEY }}
+          DISCORD_TOKEN: ${{ secrets.DISCORD_TOKEN }}
+        run: |
+          python - <<'PYCODE'
+          import os
+          required = ("PODCAST_RSS_URL", "OPENAI_API_KEY", "DISCORD_TOKEN")
+          missing = [name for name in required if not os.getenv(name, "").strip()]
+          if missing:
+              raise SystemExit("Missing GitHub Actions secrets: " + ", ".join(missing))
+          print("Required configuration is present.")
+          PYCODE
+
       - name: Refresh corpus
+        id: refresh
         env:
           PODCAST_RSS_URL: ${{ secrets.PODCAST_RSS_URL }}
           OPENAI_API_KEY: ${{ secrets.OPENAI_API_KEY }}
@@ -44,7 +69,28 @@ jobs:
           REFERENCE_REFRESH_LIMIT: ${{ github.event.inputs.limit || '3' }}
         run: reference-refresh-corpus --limit "$REFERENCE_REFRESH_LIMIT"
 
+      - name: Save transcription progress
+        if: ${{ always() && steps.refresh.outcome != 'skipped' }}
+        uses: actions/cache/save@v4
+        with:
+          path: |
+            data/transcripts
+            Inbox/Podcast Import
+          key: podcast-text-v1-${{ github.run_id }}-${{ github.run_attempt }}
+
+      - name: Export Obsidian notes
+        if: ${{ always() && steps.refresh.outcome != 'skipped' }}
+        uses: actions/upload-artifact@v4
+        with:
+          name: podcast-notes-${{ github.run_id }}-${{ github.run_attempt }}
+          path: Inbox/Podcast Import/**/*.md
+          if-no-files-found: ignore
+          retention-days: 90
+
+      # Preserve successful episodes and sent-announcement records even if a
+      # later episode fails. The job still remains red when refresh fails.
       - name: Commit refreshed database
+        if: ${{ always() && steps.refresh.outcome != 'skipped' }}
         run: |
           git config user.name "github-actions[bot]"
           git config user.email "41898282+github-actions[bot]@users.noreply.github.com"

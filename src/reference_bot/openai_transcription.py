@@ -2,6 +2,7 @@ from __future__ import annotations
 
 from dataclasses import dataclass
 import hashlib
+import json
 import os
 import shutil
 import subprocess
@@ -74,6 +75,8 @@ def transcribe_episode_audio_openai(
             prompt=prompt,
             timeout_seconds=timeout_seconds,
             episode_title=episode.title,
+            cache_dir=output_directory / ".chunk-cache" / _chunk_directory_name(episode),
+            chunk_seconds=chunk_seconds,
         )
     except Exception as exc:
         return OpenAITranscriptionResult(episode=episode, transcript_path=None, error=str(exc))
@@ -145,6 +148,8 @@ def _transcribe_chunks(
     prompt: str,
     timeout_seconds: int,
     episode_title: str,
+    cache_dir: Path | None = None,
+    chunk_seconds: int = 240,
 ) -> str:
     parts: list[str] = []
     for index, chunk_path in enumerate(chunk_paths):
@@ -152,16 +157,32 @@ def _transcribe_chunks(
             f"OpenAI transcription chunk {index + 1}/{len(chunk_paths)}: {episode_title}",
             flush=True,
         )
-        text = transcribe_audio_file(
-            api_key=api_key,
-            audio_path=chunk_path,
-            model=model,
-            language=language,
-            prompt=prompt,
-            timeout_seconds=timeout_seconds,
-        )
-        start_minute = index * 4
-        parts.append(f"## chunk {index:03d} approx {start_minute:02d}:00\n\n{text}")
+        cache_path = None
+        text = ""
+        if cache_dir is not None:
+            cache_dir.mkdir(parents=True, exist_ok=True)
+            signature = json.dumps([model, language, prompt], ensure_ascii=False).encode()
+            digest = hashlib.sha256(signature + b"\0" + chunk_path.read_bytes()).hexdigest()
+            cache_path = cache_dir / f"{digest}.txt"
+            if cache_path.exists():
+                text = cache_path.read_text(encoding="utf-8").strip()
+        if not text:
+            text = transcribe_audio_file(
+                api_key=api_key,
+                audio_path=chunk_path,
+                model=model,
+                language=language,
+                prompt=prompt,
+                timeout_seconds=timeout_seconds,
+            ).strip()
+            if not text:
+                raise RuntimeError(f"Empty transcript for chunk {index + 1}.")
+            if cache_path is not None:
+                temporary = cache_path.with_suffix(".tmp")
+                temporary.write_text(text, encoding="utf-8")
+                temporary.replace(cache_path)
+        start_seconds = index * chunk_seconds
+        parts.append(f"## chunk {index:03d} approx {start_seconds // 60:02d}:{start_seconds % 60:02d}\n\n{text}")
         time.sleep(1)
     return "\n\n".join(parts)
 
