@@ -20,6 +20,10 @@ def index_summary_mentions(database_path: str, limit: int = 100) -> tuple[int, i
     books_indexed = 0
     concepts_indexed = 0
     for summary in list_episode_summaries(database_path, limit=limit):
+        # Existing indexes travel with SQLite; source notes may belong to
+        # another machine. Missing source is not evidence of zero mentions.
+        if not summary.summary_note_path or not Path(summary.summary_note_path).expanduser().is_file():
+            continue
         books = extract_book_mentions(summary)
         concepts = extract_concept_mentions(summary)
         books_indexed += replace_book_mentions(database_path, summary.episode.guid, books)

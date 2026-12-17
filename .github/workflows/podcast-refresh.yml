@@ -87,10 +87,15 @@ jobs:
           if-no-files-found: ignore
           retention-days: 90
 
+      - name: Validate database before publishing
+        id: validate
+        if: ${{ always() && steps.refresh.outcome != 'skipped' }}
+        run: reference-healthcheck --database-path data/episodes.sqlite3 --skip-eval --skip-env
+
       # Preserve successful episodes and sent-announcement records even if a
       # later episode fails. The job still remains red when refresh fails.
       - name: Commit refreshed database
-        if: ${{ always() && steps.refresh.outcome != 'skipped' }}
+        if: ${{ always() && steps.validate.outcome == 'success' }}
         run: |
           git config user.name "github-actions[bot]"
           git config user.email "41898282+github-actions[bot]@users.noreply.github.com"

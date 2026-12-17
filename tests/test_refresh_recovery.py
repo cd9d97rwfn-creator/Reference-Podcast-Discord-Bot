@@ -58,3 +58,15 @@ class RecoveryTests(unittest.TestCase):
             refresh_corpus(feed_url='test', database_path='test', audio_dir='test',
                 transcripts_dir='test', obsidian_transcripts_dir='test',
                 obsidian_episodes_dir='test', limit=3, openai_api_key='test')
+
+class PortableIndexTests(unittest.TestCase):
+    @patch('reference_bot.concept_index.replace_concept_mentions')
+    @patch('reference_bot.concept_index.replace_book_mentions')
+    @patch('reference_bot.concept_index.list_episode_summaries')
+    def test_missing_source_does_not_erase_existing_indexes(self, summaries, books, concepts):
+        from reference_bot.concept_index import index_summary_mentions
+        summaries.return_value = [SimpleNamespace(summary_note_path='/missing/mac/note.md'),
+                                  SimpleNamespace(summary_note_path=None)]
+        self.assertEqual(index_summary_mentions('unused'), (0, 0, 0))
+        books.assert_not_called()
+        concepts.assert_not_called()
